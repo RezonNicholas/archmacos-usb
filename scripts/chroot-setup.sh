@@ -73,17 +73,28 @@ clone_repo "https://github.com/vinceliuice/WhiteSur-wallpapers.git" "${THEME_TMP
 pushd "${THEME_TMP}/WhiteSur-kde" >/dev/null
 chmod +x install.sh
 ./install.sh
-if [[ -f sddm/install.sh ]]; then
-  chmod +x sddm/install.sh
-  (cd sddm && ./install.sh) || echo "Warning: sddm/install.sh returned non-zero, attempting direct copy fallback."
-fi
-# Ensure SDDM theme directory exists even if upstream script skipped it
-if [[ -d sddm ]] && ! find /usr/share/sddm/themes -mindepth 1 -maxdepth 1 -iname 'WhiteSur*' | grep -q .; then
-  SDDM_SRC="$(find sddm -mindepth 1 -maxdepth 1 -type d -iname 'WhiteSur*' | sort -r | head -n1 || true)"
-  if [[ -n "$SDDM_SRC" ]]; then
-    mkdir -p /usr/share/sddm/themes
-    cp -a "$SDDM_SRC" /usr/share/sddm/themes/
-  fi
+
+# Install WhiteSur Plasma 6 SDDM themes directly (avoids plasmashell -v failing inside chroot)
+SDDM_SRC="$(find sddm -mindepth 1 -maxdepth 1 -type d -iname 'WhiteSur-6*' | sort -r | head -n1 || true)"
+if [[ -n "$SDDM_SRC" ]]; then
+  mkdir -p /usr/share/sddm/themes
+  for variant in -light -dark; do
+    dest="/usr/share/sddm/themes/WhiteSur${variant}"
+    rm -rf "$dest"
+    cp -a "$SDDM_SRC" "$dest"
+    [[ -f "sddm/images/background${variant}.jpeg" ]] && cp -f "sddm/images/background${variant}.jpeg" "${dest}/background.jpeg"
+    [[ -f "sddm/images/preview${variant}.jpeg" ]] && cp -f "sddm/images/preview${variant}.jpeg" "${dest}/preview.jpeg"
+    if [[ -f "${dest}/metadata.desktop" ]]; then
+      sed -i "/^Name=/s/WhiteSur/WhiteSur${variant}/" "${dest}/metadata.desktop"
+      sed -i "/^Theme-Id=/s/WhiteSur/WhiteSur${variant}/" "${dest}/metadata.desktop"
+    fi
+    if [[ -f "${dest}/Main.qml" ]]; then
+      sed -i "s/WhiteSur/WhiteSur${variant}/g" "${dest}/Main.qml"
+    fi
+  done
+  echo "Installed SDDM themes from ${SDDM_SRC}: WhiteSur-light, WhiteSur-dark"
+else
+  echo "Warning: No WhiteSur-6* SDDM theme directory found."
 fi
 popd >/dev/null
 
@@ -108,7 +119,7 @@ popd >/dev/null
 # 4. WhiteSur GTK Theme (GTK3/GTK4 styling for Firefox & GTK apps)
 pushd "${THEME_TMP}/WhiteSur-gtk-theme" >/dev/null
 chmod +x install.sh
-./install.sh -d /usr/share/themes -c dark -c light -o normal -t default
+USER=root SUDO_USER=root HOME=/root ./install.sh -d /usr/share/themes -c dark -c light -o normal -t default
 popd >/dev/null
 
 # 5. WhiteSur Wallpapers (prefer 2k -> 1080p -> full repo to avoid duplicate bloat)
@@ -162,7 +173,7 @@ find_first_match() {
   fi
 }
 
-SDDM_THEME="$(find_first_match /usr/share/sddm/themes 'WhiteSur-6*' 'WhiteSur*')"
+SDDM_THEME="$(find_first_match /usr/share/sddm/themes "WhiteSur-${THEME_MODE}" 'WhiteSur*')"
 if [[ -z "$SDDM_THEME" ]]; then
   SDDM_THEME="$(find_first_match /usr/share/sddm/themes 'breeze' '')"
 fi

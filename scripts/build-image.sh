@@ -137,16 +137,22 @@ cp -a "${WORK_DIR}/rootfs/." "${MOUNT_DIR}/"
 chmod 755 "${MOUNT_DIR}/etc/grub.d/41_archmacos_safemode"
 chmod 755 "${MOUNT_DIR}"/usr/local/bin/*
 
-echo "=== [6/9] Generating portable /etc/fstab ==="
-genfstab -U "$MOUNT_DIR" > "${MOUNT_DIR}/etc/fstab"
-
-# Tune ext4 mount options for USB flash wear & reliability (keep ext4 journal enabled)
-sed -i -E 's|([[:space:]]+/[[:space:]]+ext4[[:space:]]+)[^[:space:]]+|\1defaults,noatime,commit=60|' "${MOUNT_DIR}/etc/fstab"
-sed -i -E 's|([[:space:]]+/boot/efi[[:space:]]+vfat[[:space:]]+)[^[:space:]]+|\1defaults,noatime,fmask=0077,dmask=0077|' "${MOUNT_DIR}/etc/fstab"
-
-if ! grep -qE '[[:space:]]/tmp[[:space:]]' "${MOUNT_DIR}/etc/fstab"; then
-  printf '\n# Store temporary files in RAM to reduce USB flash wear\ntmpfs /tmp tmpfs defaults,noatime,mode=1777 0 0\n' >> "${MOUNT_DIR}/etc/fstab"
+echo "=== [6/9] Generating portable /etc/fstab (using blkid UUIDs) ==="
+ROOT_UUID="$(blkid -s UUID -o value "$ROOT_PART")"
+EFI_UUID="$(blkid -s UUID -o value "$EFI_PART")"
+if [[ -z "$ROOT_UUID" || -z "$EFI_UUID" ]]; then
+  echo "ERROR: Could not read UUID via blkid for ${ROOT_PART} / ${EFI_PART}!" >&2
+  exit 1
 fi
+
+cat > "${MOUNT_DIR}/etc/fstab" <<EOF
+# Portable ArchMacOS /etc/fstab (UUID-based; ext4 journal kept enabled for crash safety)
+UUID=${ROOT_UUID}  /          ext4   defaults,noatime,commit=60             0 1
+UUID=${EFI_UUID}   /boot/efi  vfat   defaults,noatime,fmask=0077,dmask=0077 0 2
+
+# Store temporary files in RAM to reduce USB flash wear
+tmpfs              /tmp       tmpfs  defaults,noatime,mode=1777             0 0
+EOF
 
 echo "--- Generated /etc/fstab ---"
 cat "${MOUNT_DIR}/etc/fstab"
@@ -155,6 +161,9 @@ echo "=== [7/9] Running chroot setup (users, WhiteSur themes, initramfs, GRUB) =
 install -Dm755 "${WORK_DIR}/scripts/chroot-setup.sh" "${MOUNT_DIR}/root/chroot-setup.sh"
 
 arch-chroot "$MOUNT_DIR" /usr/bin/env \
+  USER=root \
+  SUDO_USER=root \
+  HOME=/root \
   USERNAME="$USERNAME" \
   PASSWORD="$PASSWORD" \
   HOSTNAME="$HOSTNAME" \
@@ -165,9 +174,15 @@ arch-chroot "$MOUNT_DIR" /usr/bin/env \
 
 rm -f "${MOUNT_DIR}/root/chroot-setup.sh"
 
-echo "=== [8/9] Verifying bootloader & UUID portability ==="
+echo "=== [8/9] Verifying bootloader, fstab & UUID portability ==="
 GRUB_CFG="${MOUNT_DIR}/boot/grub/grub.cfg"
 EFI_BIN="${MOUNT_DIR}/boot/efi/EFI/BOOT/BOOTX64.EFI"
+FSTAB_FILE="${MOUNT_DIR}/etc/fstab"
+
+if grep -qE '/dev/loop|/swapfile' "$FSTAB_FILE"; then
+  echo "ERROR: ${FSTAB_FILE} contains forbidden /dev/loop or /swapfile reference!" >&2
+  exit 1
+fi
 
 if [[ ! -f "$GRUB_CFG" ]]; then
   echo "ERROR: ${GRUB_CFG} missing!" >&2
