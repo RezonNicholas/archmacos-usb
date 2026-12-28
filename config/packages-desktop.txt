@@ -1,0 +1,61 @@
+# KDE Plasma 6 core (Wayland + X11 fallback session)
+plasma-desktop
+plasma-workspace
+kwin
+aurorae
+plasma-x11-session
+kwin-x11
+xorg-server
+xorg-xwayland
+qt6-wayland
+qt5-wayland
+
+# Plasma applets, portals & desktop integration
+plasma-nm
+plasma-pa
+bluedevil
+powerdevil
+kscreen
+kinfocenter
+plasma-systemmonitor
+kwallet-pam
+kwalletmanager
+xdg-desktop-portal-kde
+xdg-desktop-portal-gtk
+xdg-user-dirs
+polkit-kde-agent
+kde-gtk-config
+breeze
+breeze-gtk
+kio-extras
+kio-admin
+ffmpegthumbs
+kdegraphics-thumbnailers
+
+# SDDM login manager + QML/Qt6 dependencies required by WhiteSur SDDM theme
+sddm
+sddm-kcm
+qt6-5compat
+qt6-svg
+qt6-declarative
+qt6-virtualkeyboard
+qt6-multimedia
+qt6-tools
+
+# macOS theming, Global Menu & boot splash
+kvantum
+kvantum-qt5
+appmenu-gtk-module
+libdbusmenu-glib
+libdbusmenu-gtk3
+gtk-engine-murrine
+sassc
+glib2-devel
+plymouth
+
+# Fonts
+inter-font
+ttf-jetbrains-mono-nerd
+noto-fonts
+noto-fonts-emoji
+ttf-dejavu

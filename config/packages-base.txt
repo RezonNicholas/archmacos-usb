@@ -1,0 +1,64 @@
+# Core Arch Linux system & kernel
+base
+linux
+linux-headers
+linux-firmware
+amd-ucode
+intel-ucode
+
+# Bootloader, filesystem & portable disk utilities
+grub
+efibootmgr
+dosfstools
+mtools
+os-prober
+e2fsprogs
+btrfs-progs
+ntfs-3g
+exfatprogs
+gptfdisk
+parted
+cloud-guest-utils
+util-linux
+
+# Networking, Bluetooth & SSH
+networkmanager
+iwd
+wpa_supplicant
+wireless_tools
+bluez
+bluez-utils
+openssh
+curl
+wget
+ca-certificates
+
+# Audio (PipeWire + Intel SOF firmware)
+pipewire
+pipewire-alsa
+pipewire-pulse
+pipewire-jack
+wireplumber
+sof-firmware
+alsa-utils
+
+# Essential CLI, build tools & portable USB optimizations
+sudo
+nano
+vim
+git
+base-devel
+zram-generator
+usbutils
+pciutils
+udisks2
+gvfs
+gvfs-mtp
+fuse3
+bash-completion
+pacman-contrib
+reflector
+power-profiles-daemon
+upower
+fwupd
+rsync

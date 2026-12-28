@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=ArchMacOS First Login Setup
+Comment=Configures macOS-style Plasma 6 top bar, dock, and wallpaper on first login
+Exec=/usr/local/bin/archmacos-first-login.sh
+OnlyShowIn=KDE;
+X-KDE-AutostartPhase=2

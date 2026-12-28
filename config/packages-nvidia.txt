@@ -1,0 +1,6 @@
+# Optional NVIDIA open kernel modules (Turing / RTX 20xx and newer)
+# For Pascal/Maxwell/older GPUs, select the GRUB Safe Mode entry to blacklist NVIDIA and use nouveau
+nvidia-open
+nvidia-utils
+libva-nvidia-driver
+egl-wayland

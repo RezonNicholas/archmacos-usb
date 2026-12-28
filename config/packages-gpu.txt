@@ -1,0 +1,10 @@
+# Universal GPU stack (Intel, AMD & software/VESA fallback)
+# Note: libva-mesa-driver is merged into mesa in modern Arch Linux
+mesa
+vulkan-intel
+vulkan-radeon
+vulkan-icd-loader
+vulkan-swrast
+intel-media-driver
+libva-intel-driver
+xf86-video-vesa

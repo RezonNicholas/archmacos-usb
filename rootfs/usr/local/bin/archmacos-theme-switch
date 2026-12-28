@@ -1,0 +1,119 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+USAGE="Usage: archmacos-theme-switch <dark|light|reset-layout>"
+ACTION="${1:-}"
+
+if [[ -z "$ACTION" ]]; then
+  echo "$USAGE" >&2
+  exit 1
+fi
+
+if [[ "$ACTION" == "reset-layout" ]]; then
+  exec /usr/local/bin/archmacos-first-login.sh --force
+fi
+
+if [[ "$ACTION" != "dark" && "$ACTION" != "light" ]]; then
+  echo "$USAGE" >&2
+  exit 1
+fi
+
+find_first_match() {
+  local base="$1"
+  local pattern_primary="$2"
+  local pattern_fallback="$3"
+  local found=""
+  if [[ -d "$base" ]]; then
+    found="$(find "$base" -mindepth 1 -maxdepth 1 -iname "$pattern_primary" | sort | head -n1 || true)"
+    if [[ -z "$found" && -n "$pattern_fallback" ]]; then
+      found="$(find "$base" -mindepth 1 -maxdepth 1 -iname "$pattern_fallback" | sort | head -n1 || true)"
+    fi
+  fi
+  if [[ -n "$found" ]]; then
+    basename "$found"
+  fi
+}
+
+if [[ "$ACTION" == "dark" ]]; then
+  PLASMA_THEME="$(find_first_match /usr/share/plasma/desktoptheme 'WhiteSur-dark' 'WhiteSur*dark*')"
+  [[ -z "$PLASMA_THEME" ]] && PLASMA_THEME="$(find_first_match /usr/share/plasma/desktoptheme 'WhiteSur' 'breeze-dark')"
+  COLORS_FILE="$(find_first_match /usr/share/color-schemes 'WhiteSurDark.colors' 'WhiteSur*Dark*.colors')"
+  AURORAE_THEME="$(find_first_match /usr/share/aurorae/themes 'WhiteSur-dark' 'WhiteSur*dark*')"
+  [[ -z "$AURORAE_THEME" ]] && AURORAE_THEME="$(find_first_match /usr/share/aurorae/themes 'WhiteSur' '')"
+  KVANTUM_THEME="$(find_first_match /usr/share/Kvantum 'WhiteSurDark' 'WhiteSur*Dark*')"
+  GTK_THEME="$(find_first_match /usr/share/themes 'WhiteSur-Dark' 'WhiteSur*Dark*')"
+  ICON_THEME="$(find_first_match /usr/share/icons 'WhiteSur-dark' 'WhiteSur')"
+  GTK_PREFER_DARK=1
+else
+  PLASMA_THEME="$(find_first_match /usr/share/plasma/desktoptheme 'WhiteSur' 'WhiteSur*light*')"
+  [[ -z "$PLASMA_THEME" ]] && PLASMA_THEME="$(find_first_match /usr/share/plasma/desktoptheme 'WhiteSur*' 'breeze-light')"
+  COLORS_FILE="$(find_first_match /usr/share/color-schemes 'WhiteSur.colors' 'WhiteSur*Light*.colors')"
+  AURORAE_THEME="$(find_first_match /usr/share/aurorae/themes 'WhiteSur' 'WhiteSur*light*')"
+  KVANTUM_THEME="$(find_first_match /usr/share/Kvantum 'WhiteSur' 'WhiteSur*Light*')"
+  GTK_THEME="$(find_first_match /usr/share/themes 'WhiteSur-Light' 'WhiteSur*Light*')"
+  ICON_THEME="$(find_first_match /usr/share/icons 'WhiteSur' 'WhiteSur-light')"
+  GTK_PREFER_DARK=0
+fi
+
+COLOR_SCHEME="${COLORS_FILE%.colors}"
+WALLPAPER="/usr/share/wallpapers/ArchMacOS/default-${ACTION}.jpg"
+
+echo "Switching ArchMacOS theme to: $ACTION"
+echo "  Plasma theme : ${PLASMA_THEME:-unchanged}"
+echo "  Color scheme : ${COLOR_SCHEME:-unchanged}"
+echo "  Aurorae      : ${AURORAE_THEME:-unchanged}"
+echo "  Kvantum      : ${KVANTUM_THEME:-unchanged}"
+echo "  GTK theme    : ${GTK_THEME:-unchanged}"
+echo "  Icons        : ${ICON_THEME:-unchanged}"
+
+if [[ -n "$PLASMA_THEME" ]]; then
+  kwriteconfig6 --file plasmarc --group Theme --key name "$PLASMA_THEME"
+  plasma-apply-desktoptheme "$PLASMA_THEME" >/dev/null 2>&1 || true
+fi
+
+if [[ -n "$COLOR_SCHEME" ]]; then
+  plasma-apply-colorscheme "$COLOR_SCHEME" >/dev/null 2>&1 || true
+  kwriteconfig6 --file kdeglobals --group General --key ColorScheme "$COLOR_SCHEME"
+fi
+
+if [[ -n "$ICON_THEME" ]]; then
+  kwriteconfig6 --file kdeglobals --group Icons --key Theme "$ICON_THEME"
+fi
+
+if [[ -n "$AURORAE_THEME" ]]; then
+  kwriteconfig6 --file kwinrc --group org.kde.kdecoration2 --key library "org.kde.kwin.aurorae"
+  kwriteconfig6 --file kwinrc --group org.kde.kdecoration2 --key theme "__aurorae__svg__${AURORAE_THEME}"
+fi
+
+if [[ -n "$KVANTUM_THEME" ]]; then
+  mkdir -p "$HOME/.config/Kvantum"
+  printf '[General]\ntheme=%s\n' "$KVANTUM_THEME" > "$HOME/.config/Kvantum/kvantum.kvconfig"
+fi
+
+for gtkver in gtk-3.0 gtk-4.0; do
+  mkdir -p "$HOME/.config/${gtkver}"
+  cat > "$HOME/.config/${gtkver}/settings.ini" <<EOF
+[Settings]
+gtk-theme-name=${GTK_THEME:-WhiteSur-Dark}
+gtk-icon-theme-name=${ICON_THEME:-WhiteSur-dark}
+gtk-cursor-theme-name=WhiteSur-cursors
+gtk-cursor-theme-size=24
+gtk-font-name=Inter 10
+gtk-application-prefer-dark-theme=${GTK_PREFER_DARK}
+gtk-decoration-layout=close,minimize,maximize:menu
+gtk-modules=appmenu-gtk-module
+EOF
+done
+
+if [[ -f "$WALLPAPER" ]]; then
+  if command -v plasma-apply-wallpaperimage >/dev/null 2>&1; then
+    plasma-apply-wallpaperimage "$WALLPAPER" >/dev/null 2>&1 || true
+  fi
+fi
+
+if [[ -w /etc/archmacos/theme-mode ]]; then
+  printf '%s\n' "$ACTION" > /etc/archmacos/theme-mode
+fi
+
+qdbus6 org.kde.KWin /KWin reconfigure >/dev/null 2>&1 || true
+echo "Done! Log out and log back in if any GTK/Qt app keeps the previous palette."

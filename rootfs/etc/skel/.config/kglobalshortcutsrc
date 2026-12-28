@@ -1,0 +1,5 @@
+[kwin]
+Overview=Meta+W,Meta+W,Toggle Overview
+
+[org.kde.krunner.desktop]
+_launch=Alt+Space\tMeta+Space\tSearch,Alt+Space\tSearch\tAlt+F2,KRunner

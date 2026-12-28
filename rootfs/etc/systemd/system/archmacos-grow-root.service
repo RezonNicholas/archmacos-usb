@@ -1,0 +1,11 @@
+[Unit]
+Description=Auto-expand ArchMacOS root partition to fill USB flash drive
+After=local-fs.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/archmacos-grow-root.sh
+RemainAfterExit=no
+
+[Install]
+WantedBy=multi-user.target

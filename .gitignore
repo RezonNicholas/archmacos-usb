@@ -1,0 +1,7 @@
+out/
+*.img
+*.img.xz
+*.sha256
+*.iso
+.DS_Store
+Thumbs.db

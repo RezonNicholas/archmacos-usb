@@ -1,0 +1,15 @@
+[General]
+GlobalViewProps=true
+ShowFullPath=false
+ShowToolTips=true
+SortingChoice=CaseInsensitiveSorting
+
+[IconsMode]
+PreviewSize=64
+
+[MainWindow]
+MenuBar=Disabled
+ToolBarsMovable=Disabled
+
+[PreviewSettings]
+Plugins=appimagethumbnail,audiothumbnail,ffmpegthumbs,imagethumbnail,jpegthumbnail,svgthumbnail

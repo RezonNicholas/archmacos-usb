@@ -1,0 +1,20 @@
+# Everyday desktop applications
+dolphin
+konsole
+kate
+firefox
+vlc
+vlc-plugins-base
+vlc-plugin-ffmpeg
+okular
+gwenview
+kcalc
+ark
+7zip
+unrar
+unzip
+zip
+spectacle
+discover
+flatpak
+packagekit-qt6

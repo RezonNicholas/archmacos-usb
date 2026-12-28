@@ -1,0 +1,165 @@
+name: Build ArchMacOS USB Image
+
+on:
+  workflow_dispatch:
+    inputs:
+      username:
+        description: "Default username"
+        required: true
+        default: "macos"
+        type: string
+      password:
+        description: "Default password (user & root — change after first login!)"
+        required: true
+        default: "archmacos"
+        type: string
+      hostname:
+        description: "System hostname"
+        required: true
+        default: "archmacos"
+        type: string
+      timezone:
+        description: "Timezone (IANA format)"
+        required: true
+        default: "Asia/Jakarta"
+        type: string
+      theme_mode:
+        description: "Default macOS theme mode"
+        required: true
+        default: "dark"
+        type: choice
+        options:
+          - dark
+          - light
+      image_size_gb:
+        description: "Initial raw disk image size in GB (auto-expands on USB first boot)"
+        required: true
+        default: "12"
+        type: string
+      include_nvidia:
+        description: "Include NVIDIA open kernel modules (nvidia-open)"
+        required: true
+        default: true
+        type: boolean
+      publish_release:
+        description: "Publish finished image as a GitHub Release"
+        required: true
+        default: true
+        type: boolean
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build ArchMacOS Raw Disk Image
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Normalize LF endings, set permissions & validate repo
+        run: |
+          find scripts rootfs config .github -type f -exec sed -i 's/\r$//' {} +
+          sed -i 's/\r$//' .gitattributes .gitignore README.md
+          chmod +x scripts/*.sh rootfs/usr/local/bin/* rootfs/etc/grub.d/41_archmacos_safemode
+          bash scripts/validate-repo.sh
+
+      - name: Free runner disk space
+        run: |
+          echo "=== Disk usage BEFORE cleanup ==="
+          df -h
+          sudo rm -rf /usr/share/dotnet
+          sudo rm -rf /opt/ghc
+          sudo rm -rf /usr/local/lib/android
+          sudo rm -rf /usr/local/share/boost
+          if [ -n "${AGENT_TOOLSDIRECTORY:-}" ] && [ -d "${AGENT_TOOLSDIRECTORY}" ]; then
+            sudo rm -rf "${AGENT_TOOLSDIRECTORY}"
+          fi
+          docker system prune -af || true
+          echo "=== Disk usage AFTER cleanup ==="
+          df -h
+
+      - name: Build ArchMacOS image inside privileged Arch container
+        env:
+          INPUT_USERNAME: ${{ github.event.inputs.username || 'macos' }}
+          INPUT_PASSWORD: ${{ github.event.inputs.password || 'archmacos' }}
+          INPUT_HOSTNAME: ${{ github.event.inputs.hostname || 'archmacos' }}
+          INPUT_TIMEZONE: ${{ github.event.inputs.timezone || 'Asia/Jakarta' }}
+          INPUT_THEME_MODE: ${{ github.event.inputs.theme_mode || 'dark' }}
+          INPUT_IMAGE_SIZE_GB: ${{ github.event.inputs.image_size_gb || '12' }}
+          INPUT_INCLUDE_NVIDIA: ${{ inputs.include_nvidia == false && 'false' || 'true' }}
+        run: |
+          mkdir -p out
+          docker pull archlinux:base-devel
+          docker run --rm --privileged \
+            -v /dev:/dev \
+            -v "${GITHUB_WORKSPACE}:/work" \
+            -e WORK_DIR=/work \
+            -e OUT_DIR=/work/out \
+            -e IMAGE_NAME=archmacos-x86_64 \
+            -e USERNAME="$INPUT_USERNAME" \
+            -e PASSWORD="$INPUT_PASSWORD" \
+            -e HOSTNAME="$INPUT_HOSTNAME" \
+            -e TIMEZONE="$INPUT_TIMEZONE" \
+            -e THEME_MODE="$INPUT_THEME_MODE" \
+            -e IMAGE_SIZE_GB="$INPUT_IMAGE_SIZE_GB" \
+            -e INCLUDE_NVIDIA="$INPUT_INCLUDE_NVIDIA" \
+            archlinux:base-devel bash /work/scripts/build-image.sh
+          sudo chown -R "$(id -u):$(id -g)" out
+          ls -lh out
+
+      - name: Upload image artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: archmacos-x86_64-img
+          path: |
+            out/*.img.xz
+            out/*.sha256
+          retention-days: 14
+
+      - name: Prepare GitHub Release assets
+        if: inputs.publish_release == true || github.event.inputs.publish_release == 'true' || startsWith(github.ref, 'refs/tags/v')
+        id: release_prep
+        run: |
+          mkdir -p release-assets
+          IMG_FILE="out/archmacos-x86_64.img.xz"
+          SHA_FILE="out/archmacos-x86_64.img.xz.sha256"
+          cp "$SHA_FILE" release-assets/
+          MAX_BYTES=$((1950 * 1024 * 1024))
+          FILE_BYTES=$(stat -c%s "$IMG_FILE")
+          if [ "$FILE_BYTES" -gt "$MAX_BYTES" ]; then
+            echo "Image exceeds 1950 MiB (${FILE_BYTES} bytes); splitting into 1900 MiB parts..."
+            split -b 1900M -d -a 2 "$IMG_FILE" "release-assets/archmacos-x86_64.img.xz.part-"
+            echo "split=true" >> "$GITHUB_OUTPUT"
+          else
+            cp "$IMG_FILE" release-assets/
+            echo "split=false" >> "$GITHUB_OUTPUT"
+          fi
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            echo "tag=${GITHUB_REF#refs/tags/}" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag=build-${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+          fi
+          ls -lh release-assets
+
+      - name: Publish GitHub Release
+        if: inputs.publish_release == true || github.event.inputs.publish_release == 'true' || startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.release_prep.outputs.tag }}
+          name: ArchMacOS (${{ steps.release_prep.outputs.tag }})
+          body: |
+            ## ArchMacOS — Portable Persistent Arch Linux (macOS-style KDE Plasma 6)
+
+            - **Default Login:** lihat input workflow Anda (standar: `macos` / `archmacos`) — segera ganti password dengan `passwd` setelah login pertama!
+            - **Cara Flash:** Buka **Rufus** atau **balenaEtcher**, pilih file `archmacos-x86_64.img.xz`, lalu flash langsung ke flashdisk (minimal 16 GB, disarankan USB 3.0+). Tidak perlu ekstrak manual!
+            - **Auto-Expand:** Saat booting pertama di flashdisk, partisi root otomatis melebar memenuhi seluruh kapasitas flashdisk.
+            - **Ganti Tema / Reset Dock:** Jalankan `archmacos-theme-switch dark`, `archmacos-theme-switch light`, atau `archmacos-theme-switch reset-layout`.
+            - **Split files?** Jika terdapat file `.part-00`, `.part-01`, gabungkan dulu di Windows CMD: `copy /b archmacos-x86_64.img.xz.part-* archmacos-x86_64.img.xz` (atau Linux/macOS: `cat archmacos-x86_64.img.xz.part-* > archmacos-x86_64.img.xz`).
+          files: release-assets/*

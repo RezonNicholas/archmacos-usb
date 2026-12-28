@@ -1,0 +1,211 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Configurable build parameters (can be overridden via environment variables)
+WORK_DIR="${WORK_DIR:-/work}"
+OUT_DIR="${OUT_DIR:-${WORK_DIR}/out}"
+IMAGE_NAME="${IMAGE_NAME:-archmacos-x86_64}"
+IMAGE_SIZE_GB="${IMAGE_SIZE_GB:-12}"
+USERNAME="${USERNAME:-macos}"
+PASSWORD="${PASSWORD:-archmacos}"
+HOSTNAME="${HOSTNAME:-archmacos}"
+TIMEZONE="${TIMEZONE:-Asia/Jakarta}"
+THEME_MODE="${THEME_MODE:-dark}"
+INCLUDE_NVIDIA="${INCLUDE_NVIDIA:-true}"
+
+MOUNT_DIR="/mnt/archmacos"
+RAW_IMG="${OUT_DIR}/${IMAGE_NAME}.img"
+LOOP_DEV=""
+
+if [[ "$THEME_MODE" != "dark" && "$THEME_MODE" != "light" ]]; then
+  echo "Invalid THEME_MODE='$THEME_MODE' (must be dark or light)." >&2
+  exit 1
+fi
+
+if [[ "$EUID" -ne 0 ]]; then
+  echo "build-image.sh must run as root." >&2
+  exit 1
+fi
+
+cleanup() {
+  local exit_code=$?
+  set +e
+  if mountpoint -q "${MOUNT_DIR}/boot/efi" 2>/dev/null; then
+    umount -lf "${MOUNT_DIR}/boot/efi"
+  fi
+  if mountpoint -q "${MOUNT_DIR}" 2>/dev/null; then
+    umount -R "${MOUNT_DIR}" || umount -lf "${MOUNT_DIR}"
+  fi
+  if [[ -n "$LOOP_DEV" ]] && losetup "$LOOP_DEV" >/dev/null 2>&1; then
+    losetup -d "$LOOP_DEV"
+  fi
+  if [[ "$exit_code" -ne 0 ]]; then
+    echo "Build failed (exit code ${exit_code}). Cleaned up mounts and loop device." >&2
+  fi
+}
+trap cleanup EXIT
+
+echo "=== [1/9] Preparing Arch builder container ==="
+cat > /etc/pacman.d/mirrorlist <<'EOF'
+Server = https://geo.mirror.pkgbuild.com/$repo/os/$arch
+Server = https://fastly.mirror.pkgbuild.com/$repo/os/$arch
+Server = https://mirror.rackspace.com/archlinux/$repo/os/$arch
+EOF
+
+if [[ ! -d /etc/pacman.d/gnupg ]]; then
+  pacman-key --init
+fi
+pacman-key --populate archlinux
+
+pacman -Sy --noconfirm --needed \
+  arch-install-scripts parted dosfstools e2fsprogs gptfdisk util-linux xz git curl rsync
+
+mkdir -p "$OUT_DIR" "$MOUNT_DIR"
+rm -f "$RAW_IMG" "${RAW_IMG}.xz" "${RAW_IMG}.xz.sha256"
+
+echo "=== [2/9] Allocating ${IMAGE_SIZE_GB}G raw image and GPT hybrid layout ==="
+truncate -s "${IMAGE_SIZE_GB}G" "$RAW_IMG"
+
+LOOP_DEV="$(losetup --find --show --partscan "$RAW_IMG")"
+echo "Attached loop device: $LOOP_DEV"
+
+parted --script "$LOOP_DEV" \
+  mklabel gpt \
+  mkpart ARCHMAC_BIOS 1MiB 3MiB \
+  set 1 bios_grub on \
+  mkpart ARCHMAC_EFI fat32 3MiB 515MiB \
+  set 2 esp on \
+  mkpart ARCHMAC_ROOT ext4 515MiB 100%
+
+partprobe "$LOOP_DEV" || true
+udevadm settle || true
+
+EFI_PART="${LOOP_DEV}p2"
+ROOT_PART="${LOOP_DEV}p3"
+
+for _ in $(seq 1 20); do
+  if [[ -b "$EFI_PART" && -b "$ROOT_PART" ]]; then
+    break
+  fi
+  sleep 0.5
+  partprobe "$LOOP_DEV" || true
+done
+
+if [[ ! -b "$EFI_PART" || ! -b "$ROOT_PART" ]]; then
+  echo "Partition nodes ${EFI_PART} / ${ROOT_PART} did not appear." >&2
+  ls -la /dev/loop* || true
+  exit 1
+fi
+
+echo "=== [3/9] Formatting partitions (FAT32 ESP + ext4 Root) ==="
+mkfs.fat -F32 -n ARCHMAC_EFI "$EFI_PART"
+mkfs.ext4 -F -L ARCHMAC_ROOT "$ROOT_PART"
+
+mount "$ROOT_PART" "$MOUNT_DIR"
+mkdir -p "${MOUNT_DIR}/boot/efi"
+mount "$EFI_PART" "${MOUNT_DIR}/boot/efi"
+
+echo "=== [4/9] Collecting package lists ==="
+read_pkg_file() {
+  local file="$1"
+  if [[ ! -f "$file" ]]; then
+    echo "Missing package file: $file" >&2
+    exit 1
+  fi
+  sed -e 's/#.*$//' -e '/^[[:space:]]*$/d' "$file"
+}
+
+mapfile -t PKGS < <(
+  read_pkg_file "${WORK_DIR}/config/packages-base.txt"
+  read_pkg_file "${WORK_DIR}/config/packages-gpu.txt"
+  if [[ "$INCLUDE_NVIDIA" == "true" ]]; then
+    read_pkg_file "${WORK_DIR}/config/packages-nvidia.txt"
+  fi
+  read_pkg_file "${WORK_DIR}/config/packages-desktop.txt"
+  read_pkg_file "${WORK_DIR}/config/packages-apps.txt"
+)
+
+echo "Installing ${#PKGS[@]} packages via pacstrap (INCLUDE_NVIDIA=${INCLUDE_NVIDIA})..."
+pacstrap -K -C "${WORK_DIR}/config/pacman.conf" "$MOUNT_DIR" "${PKGS[@]}"
+
+echo "=== [5/9] Copying pacman config, mirrors, and rootfs overlay ==="
+install -Dm644 "${WORK_DIR}/config/pacman.conf" "${MOUNT_DIR}/etc/pacman.conf"
+install -Dm644 /etc/pacman.d/mirrorlist "${MOUNT_DIR}/etc/pacman.d/mirrorlist"
+
+cp -a "${WORK_DIR}/rootfs/." "${MOUNT_DIR}/"
+chmod 755 "${MOUNT_DIR}/etc/grub.d/41_archmacos_safemode"
+chmod 755 "${MOUNT_DIR}"/usr/local/bin/*
+
+echo "=== [6/9] Generating portable /etc/fstab ==="
+genfstab -U "$MOUNT_DIR" > "${MOUNT_DIR}/etc/fstab"
+
+# Tune ext4 mount options for USB flash wear & reliability (keep ext4 journal enabled)
+sed -i -E 's|([[:space:]]+/[[:space:]]+ext4[[:space:]]+)[^[:space:]]+|\1defaults,noatime,commit=60|' "${MOUNT_DIR}/etc/fstab"
+sed -i -E 's|([[:space:]]+/boot/efi[[:space:]]+vfat[[:space:]]+)[^[:space:]]+|\1defaults,noatime,fmask=0077,dmask=0077|' "${MOUNT_DIR}/etc/fstab"
+
+if ! grep -qE '[[:space:]]/tmp[[:space:]]' "${MOUNT_DIR}/etc/fstab"; then
+  printf '\n# Store temporary files in RAM to reduce USB flash wear\ntmpfs /tmp tmpfs defaults,noatime,mode=1777 0 0\n' >> "${MOUNT_DIR}/etc/fstab"
+fi
+
+echo "--- Generated /etc/fstab ---"
+cat "${MOUNT_DIR}/etc/fstab"
+
+echo "=== [7/9] Running chroot setup (users, WhiteSur themes, initramfs, GRUB) ==="
+install -Dm755 "${WORK_DIR}/scripts/chroot-setup.sh" "${MOUNT_DIR}/root/chroot-setup.sh"
+
+arch-chroot "$MOUNT_DIR" /usr/bin/env \
+  USERNAME="$USERNAME" \
+  PASSWORD="$PASSWORD" \
+  HOSTNAME="$HOSTNAME" \
+  TIMEZONE="$TIMEZONE" \
+  THEME_MODE="$THEME_MODE" \
+  LOOP_DEV="$LOOP_DEV" \
+  bash /root/chroot-setup.sh
+
+rm -f "${MOUNT_DIR}/root/chroot-setup.sh"
+
+echo "=== [8/9] Verifying bootloader & UUID portability ==="
+GRUB_CFG="${MOUNT_DIR}/boot/grub/grub.cfg"
+EFI_BIN="${MOUNT_DIR}/boot/efi/EFI/BOOT/BOOTX64.EFI"
+
+if [[ ! -f "$GRUB_CFG" ]]; then
+  echo "ERROR: ${GRUB_CFG} missing!" >&2
+  exit 1
+fi
+if ! grep -q "UUID=" "$GRUB_CFG"; then
+  echo "ERROR: ${GRUB_CFG} does not reference root by UUID=!" >&2
+  exit 1
+fi
+if grep -q "/dev/loop" "$GRUB_CFG"; then
+  echo "ERROR: ${GRUB_CFG} contains forbidden /dev/loop reference!" >&2
+  exit 1
+fi
+if [[ ! -f "$EFI_BIN" ]]; then
+  echo "ERROR: Removable UEFI binary ${EFI_BIN} missing!" >&2
+  exit 1
+fi
+
+echo "Verified: GRUB uses UUID=, no /dev/loop leaks, and BOOTX64.EFI exists."
+
+# Clean pacman cache and zero-fill free space for tighter xz compression
+rm -rf "${MOUNT_DIR}"/var/cache/pacman/pkg/*
+rm -rf "${MOUNT_DIR}"/tmp/*
+echo "Zero-filling unused space on root filesystem..."
+dd if=/dev/zero of="${MOUNT_DIR}/zero.fill" bs=4M status=none || true
+rm -f "${MOUNT_DIR}/zero.fill"
+sync
+
+umount -R "$MOUNT_DIR"
+losetup -d "$LOOP_DEV"
+LOOP_DEV=""
+
+echo "=== [9/9] Compressing image with xz and generating SHA-256 ==="
+xz -T0 -6 -v "$RAW_IMG"
+(
+  cd "$OUT_DIR"
+  sha256sum "${IMAGE_NAME}.img.xz" > "${IMAGE_NAME}.img.xz.sha256"
+)
+
+echo "Build complete!"
+ls -lh "${OUT_DIR}/${IMAGE_NAME}.img.xz" "${OUT_DIR}/${IMAGE_NAME}.img.xz.sha256"
+cat "${OUT_DIR}/${IMAGE_NAME}.img.xz.sha256"
