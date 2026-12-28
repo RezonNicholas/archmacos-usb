@@ -52,12 +52,12 @@ Server = https://fastly.mirror.pkgbuild.com/$repo/os/$arch
 Server = https://mirror.rackspace.com/archlinux/$repo/os/$arch
 EOF
 
-if [[ ! -d /etc/pacman.d/gnupg ]]; then
+if [[ ! -d /etc/pacman.d/gnupg/private-keys-v1.d ]] || ! compgen -G "/etc/pacman.d/gnupg/private-keys-v1.d/*.key" >/dev/null; then
   pacman-key --init
 fi
 pacman-key --populate archlinux
 
-pacman -Sy --noconfirm --needed \
+pacman -Sy --noconfirm --needed archlinux-keyring \
   arch-install-scripts parted dosfstools e2fsprogs gptfdisk util-linux xz git curl rsync
 
 mkdir -p "$OUT_DIR" "$MOUNT_DIR"
