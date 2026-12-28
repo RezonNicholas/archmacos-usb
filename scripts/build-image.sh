@@ -34,7 +34,8 @@ cleanup() {
     umount -lf "${MOUNT_DIR}/boot/efi"
   fi
   if mountpoint -q "${MOUNT_DIR}" 2>/dev/null; then
-    umount -R "${MOUNT_DIR}" || umount -lf "${MOUNT_DIR}"
+    pkill -f "gpg-agent.*${MOUNT_DIR}" 2>/dev/null || true
+    umount -R "${MOUNT_DIR}" 2>/dev/null || umount -lf "${MOUNT_DIR}"
   fi
   if [[ -n "$LOOP_DEV" ]] && losetup "$LOOP_DEV" >/dev/null 2>&1; then
     losetup -d "$LOOP_DEV"

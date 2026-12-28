@@ -1,10 +1,8 @@
-# KDE Plasma 6 core (Wayland + X11 fallback session)
+# KDE Plasma 6 core (Wayland session)
 plasma-desktop
 plasma-workspace
 kwin
 aurorae
-plasma-x11-session
-kwin-x11
 xorg-server
 xorg-xwayland
 qt6-wayland
@@ -48,7 +46,6 @@ kvantum-qt5
 appmenu-gtk-module
 libdbusmenu-glib
 libdbusmenu-gtk3
-gtk-engine-murrine
 sassc
 glib2-devel
 plymouth

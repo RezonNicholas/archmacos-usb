@@ -91,8 +91,6 @@ Image dibangun sepenuhnya secara otomatis di cloud lewat **GitHub Actions**, jad
   ```bash
   sudo pacman -Syu
   ```
-- **Ganti ke Mode X11 (jika perlu):**
-  Pada layar login SDDM, pilih sesi **Plasma (X11)** di sudut layar sebelum login.
 
 ---
 
