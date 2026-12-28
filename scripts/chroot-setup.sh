@@ -121,7 +121,8 @@ popd >/dev/null
 # 4. WhiteSur GTK Theme (GTK3/GTK4 styling for Firefox & GTK apps)
 pushd "${THEME_TMP}/WhiteSur-gtk-theme" >/dev/null
 chmod +x install.sh
-USER=root SUDO_USER=root HOME=/root ./install.sh -d /usr/share/themes -c dark -c light -o normal -t default
+USER=root SUDO_USER=root HOME=/root TERM=xterm ./install.sh --silent-mode -d /usr/share/themes -c dark -c light -o normal -t default
+rm -f /usr/bin/gnome-theme-switcher /usr/share/applications/org.gnome.GTK4ThemeSwitcher.desktop
 popd >/dev/null
 
 # 5. WhiteSur Wallpapers (prefer 2k -> 1080p -> full repo to avoid duplicate bloat)
