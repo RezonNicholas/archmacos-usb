@@ -34,7 +34,11 @@ cleanup() {
     umount -lf "${MOUNT_DIR}/boot/efi"
   fi
   if mountpoint -q "${MOUNT_DIR}" 2>/dev/null; then
-    pkill -f "gpg-agent.*${MOUNT_DIR}" 2>/dev/null || true
+    gpgconf --homedir "${MOUNT_DIR}/etc/pacman.d/gnupg" --kill all 2>/dev/null || true
+    pkill -f "${MOUNT_DIR}" 2>/dev/null || true
+    fuser -km "${MOUNT_DIR}" 2>/dev/null || true
+    sleep 1
+    sync
     umount -R "${MOUNT_DIR}" 2>/dev/null || umount -lf "${MOUNT_DIR}"
   fi
   if [[ -n "$LOOP_DEV" ]] && losetup "$LOOP_DEV" >/dev/null 2>&1; then
@@ -59,7 +63,7 @@ fi
 pacman-key --populate archlinux
 
 pacman -Sy --noconfirm --needed archlinux-keyring \
-  arch-install-scripts parted dosfstools e2fsprogs gptfdisk util-linux xz git curl rsync
+  arch-install-scripts parted dosfstools e2fsprogs gptfdisk util-linux xz git curl rsync psmisc
 
 mkdir -p "$OUT_DIR" "$MOUNT_DIR"
 rm -f "$RAW_IMG" "${RAW_IMG}.xz" "${RAW_IMG}.xz.sha256"
@@ -211,6 +215,13 @@ rm -rf "${MOUNT_DIR}"/tmp/*
 echo "Zero-filling unused space on root filesystem..."
 dd if=/dev/zero of="${MOUNT_DIR}/zero.fill" bs=4M status=none || true
 rm -f "${MOUNT_DIR}/zero.fill"
+sync
+
+sync
+gpgconf --homedir "${MOUNT_DIR}/etc/pacman.d/gnupg" --kill all 2>/dev/null || true
+pkill -f "${MOUNT_DIR}" 2>/dev/null || true
+fuser -km "${MOUNT_DIR}" 2>/dev/null || true
+sleep 1
 sync
 
 umount -R "$MOUNT_DIR"

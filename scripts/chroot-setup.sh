@@ -177,6 +177,23 @@ find_first_match() {
   fi
 }
 
+find_kvantum_theme() {
+  local pattern_primary="$1"
+  local pattern_fallback="$2"
+  local found=""
+  if [[ -d /usr/share/Kvantum ]]; then
+    found="$(find /usr/share/Kvantum -maxdepth 2 -type f -iname "$pattern_primary" | sort | head -n1 || true)"
+    if [[ -z "$found" && -n "$pattern_fallback" ]]; then
+      found="$(find /usr/share/Kvantum -maxdepth 2 -type f -iname "$pattern_fallback" | sort | head -n1 || true)"
+    fi
+  fi
+  if [[ -n "$found" ]]; then
+    local name
+    name="$(basename "$found")"
+    echo "${name%.kvconfig}"
+  fi
+}
+
 SDDM_THEME="$(find_first_match /usr/share/sddm/themes "WhiteSur-${THEME_MODE}" 'WhiteSur*')"
 if [[ -z "$SDDM_THEME" ]]; then
   SDDM_THEME="$(find_first_match /usr/share/sddm/themes 'breeze' '')"
@@ -188,7 +205,7 @@ if [[ "$THEME_MODE" == "dark" ]]; then
   COLORS_FILE="$(find_first_match /usr/share/color-schemes 'WhiteSurDark.colors' 'WhiteSur*Dark*.colors')"
   AURORAE_THEME="$(find_first_match /usr/share/aurorae/themes 'WhiteSur-dark' 'WhiteSur*dark*')"
   [[ -z "$AURORAE_THEME" ]] && AURORAE_THEME="$(find_first_match /usr/share/aurorae/themes 'WhiteSur' '')"
-  KVANTUM_THEME="$(find_first_match /usr/share/Kvantum 'WhiteSurDark' 'WhiteSur*Dark*')"
+  KVANTUM_THEME="$(find_kvantum_theme 'WhiteSurDark.kvconfig' 'WhiteSur*Dark*.kvconfig')"
   GTK_THEME="$(find_first_match /usr/share/themes 'WhiteSur-Dark' 'WhiteSur*Dark*')"
   ICON_THEME="$(find_first_match /usr/share/icons 'WhiteSur-dark' 'WhiteSur')"
   GTK_PREFER_DARK=1
@@ -197,7 +214,7 @@ else
   [[ -z "$PLASMA_THEME" ]] && PLASMA_THEME="$(find_first_match /usr/share/plasma/desktoptheme 'WhiteSur*' 'breeze-light')"
   COLORS_FILE="$(find_first_match /usr/share/color-schemes 'WhiteSur.colors' 'WhiteSur*Light*.colors')"
   AURORAE_THEME="$(find_first_match /usr/share/aurorae/themes 'WhiteSur' 'WhiteSur*light*')"
-  KVANTUM_THEME="$(find_first_match /usr/share/Kvantum 'WhiteSur' 'WhiteSur*Light*')"
+  KVANTUM_THEME="$(find_kvantum_theme 'WhiteSur.kvconfig' 'WhiteSur*Light*.kvconfig')"
   GTK_THEME="$(find_first_match /usr/share/themes 'WhiteSur-Light' 'WhiteSur*Light*')"
   ICON_THEME="$(find_first_match /usr/share/icons 'WhiteSur' 'WhiteSur-light')"
   GTK_PREFER_DARK=0
