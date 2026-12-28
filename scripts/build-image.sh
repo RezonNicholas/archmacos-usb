@@ -170,6 +170,8 @@ arch-chroot "$MOUNT_DIR" /usr/bin/env \
   TIMEZONE="$TIMEZONE" \
   THEME_MODE="$THEME_MODE" \
   LOOP_DEV="$LOOP_DEV" \
+  ROOT_PART="$ROOT_PART" \
+  ROOT_UUID="$ROOT_UUID" \
   bash /root/chroot-setup.sh
 
 rm -f "${MOUNT_DIR}/root/chroot-setup.sh"

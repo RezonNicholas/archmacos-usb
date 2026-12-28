@@ -2,19 +2,19 @@
 set -eu
 
 # Dynamically generate portable fallback GRUB entries for legacy/non-NVIDIA GPUs
-ROOT_UUID="$(grub-probe --target=fs_uuid / 2>/dev/null || true)"
+ROOT_UUID="${ROOT_UUID:-$(grub-probe --target=fs_uuid / 2>/dev/null || true)}"
 if [ -z "$ROOT_UUID" ]; then
   exit 0
 fi
 
 INITRD_LINES=""
 if [ -f /boot/intel-ucode.img ]; then
-  INITRD_LINES="${INITRD_LINES} /intel-ucode.img"
+  INITRD_LINES="${INITRD_LINES} /boot/intel-ucode.img"
 fi
 if [ -f /boot/amd-ucode.img ]; then
-  INITRD_LINES="${INITRD_LINES} /amd-ucode.img"
+  INITRD_LINES="${INITRD_LINES} /boot/amd-ucode.img"
 fi
-INITRD_LINES="${INITRD_LINES} /initramfs-linux.img"
+INITRD_LINES="${INITRD_LINES} /boot/initramfs-linux.img"
 
 cat <<EOF
 menuentry 'ArchMacOS (Safe Mode - No NVIDIA / Legacy GPU)' --class archmacos --class arch --class gnu-linux --class os {
@@ -25,7 +25,7 @@ menuentry 'ArchMacOS (Safe Mode - No NVIDIA / Legacy GPU)' --class archmacos --c
 	insmod ext2
 	search --no-floppy --fs-uuid --set=root ${ROOT_UUID}
 	echo 'Loading ArchMacOS (Safe Mode - nouveau / integrated GPU)...'
-	linux /vmlinuz-linux root=UUID=${ROOT_UUID} rw loglevel=3 quiet splash module_blacklist=nvidia,nvidia_drm,nvidia_modeset,nvidia_uvm
+	linux /boot/vmlinuz-linux root=UUID=${ROOT_UUID} rw loglevel=3 quiet splash module_blacklist=nvidia,nvidia_drm,nvidia_modeset,nvidia_uvm
 	echo 'Loading initial ramdisk...'
 	initrd${INITRD_LINES}
 }
@@ -38,7 +38,7 @@ menuentry 'ArchMacOS (Emergency Graphics - nomodeset)' --class archmacos --class
 	insmod ext2
 	search --no-floppy --fs-uuid --set=root ${ROOT_UUID}
 	echo 'Loading ArchMacOS (Emergency nomodeset)...'
-	linux /vmlinuz-linux root=UUID=${ROOT_UUID} rw loglevel=3 module_blacklist=nvidia,nvidia_drm,nvidia_modeset,nvidia_uvm nomodeset
+	linux /boot/vmlinuz-linux root=UUID=${ROOT_UUID} rw loglevel=3 module_blacklist=nvidia,nvidia_drm,nvidia_modeset,nvidia_uvm nomodeset
 	echo 'Loading initial ramdisk...'
 	initrd${INITRD_LINES}
 }

@@ -7,6 +7,8 @@ HOSTNAME="${HOSTNAME:-archmacos}"
 TIMEZONE="${TIMEZONE:-Asia/Jakarta}"
 THEME_MODE="${THEME_MODE:-dark}"
 LOOP_DEV="${LOOP_DEV:-}"
+ROOT_PART="${ROOT_PART:-}"
+ROOT_UUID="${ROOT_UUID:-}"
 
 echo "--- [chroot 1/8] Timezone, locale, hostname & os-release ---"
 if [[ -f "/usr/share/zoneinfo/${TIMEZONE}" ]]; then
@@ -284,6 +286,12 @@ else
   echo "Warning: LOOP_DEV not set, skipping i386-pc BIOS GRUB install."
 fi
 
+if [[ -n "$ROOT_UUID" && -n "$ROOT_PART" && -b "$ROOT_PART" ]]; then
+  mkdir -p /dev/disk/by-uuid
+  ln -sf "$ROOT_PART" "/dev/disk/by-uuid/${ROOT_UUID}"
+fi
+
+export ROOT_UUID
 chmod 755 /etc/grub.d/41_archmacos_safemode
 grub-mkconfig -o /boot/grub/grub.cfg
 
